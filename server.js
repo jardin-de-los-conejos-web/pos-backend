@@ -30,6 +30,7 @@ const actividad = require('./services/actividad'); // ← quién hizo cada orden
 const actividadRoutes = require('./routes/actividad');
 const reconstruirRoutes = require('./routes/reconstruir'); // ← rehacer un día desde recibos
 const eventosRoutes = require('./routes/eventos'); // ← eventos: ventas aparte del restaurante
+const facturasRoutes = require('./routes/facturas'); // ← facturas de proveedores (Gastos)
 const recetasAlEnviar = require('./services/recetasAlEnviar'); // ← recetas al enviar la orden
 const push = require('./services/push');
 const smoothie = require('./services/smoothie'); // ← Smoothie en Bebidas
@@ -61,6 +62,7 @@ app.use(cors({
   credentials: true,
 }));
 
+app.use('/api/facturas', express.json({ limit: '8mb' })); // ← fotos de facturas
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 
@@ -102,6 +104,7 @@ app.use('/api/historial', historialRoutes); // ← historial de transacciones
 app.use('/api/ajustes', ajustesRoutes); // ← cancelar orden / cambiar producto
 app.use('/api/actividad', actividadRoutes); // ← resumen por usuario
 app.use('/api/eventos', eventosRoutes); // ← eventos (precios propios, inventario aparte)
+app.use('/api/facturas', facturasRoutes); // ← facturas de proveedores
 app.use('/api/diagnostico', diagnosticoRoutes);
 app.use('/api/reconstruir-dia', reconstruirRoutes); // ← rehacer un día desde recibos
 
