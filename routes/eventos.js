@@ -155,6 +155,41 @@ function demasiadosIntentos(ip) {
 
 const limpio = (v, max) => String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max)
 
+// ── Filtro de spam del formulario de la web ──────────────────────────────────
+// Empresas mandan publicidad por el formulario (catálogos de turismo, SEO, etc.) con
+// teléfonos inventados como 10000000. Esto las detiene antes de guardar nada.
+
+/** Teléfono de Guatemala: 8 dígitos (puede traer +502), que empiece en 2-7 y no sea de relleno. */
+function telefonoValido(tel) {
+  let d = String(tel || '').replace(/\D/g, '')
+  if (d.length === 11 && d.startsWith('502')) d = d.slice(3)
+  if (d.length !== 8 || !/^[2-7]/.test(d)) return false
+  if (/^(\d)\1{7}$/.test(d)) return false                 // 22222222
+  if (/^\d0{7}$/.test(d)) return false                    // 30000000
+  if (['12345678', '23456789', '87654321', '98765432'].includes(d)) return false
+  return true
+}
+
+const PALABRAS_SPAM = [
+  'catalogue', 'catalog', 'commission', 'listing', 'travelers', 'travellers', 'website form',
+  'your website', 'your business', 'seo', 'backlink', 'marketing', 'promotion', 'promote',
+  'dear team', 'hi there', 'hello team', 'free for you', 'register yourself', 'reply "yes"',
+  'reply yes', 'send "yes"', 'unsubscribe', 'crypto', 'bitcoin', 'investment', 'loan',
+  'guest post', 'web design', 'google ranking', 'traffic to your', 'partnership',
+]
+
+/** Devuelve el motivo si el texto parece publicidad; null si se ve como un cliente normal. */
+function pareceSpam(textos) {
+  const t = textos.filter(Boolean).join(' \n ').toLowerCase()
+  if (!t) return null
+  if (/https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|site|io|co|info|biz|online|xyz)\b/.test(t)) return 'trae enlaces a otras páginas'
+  if (/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/.test(t)) return 'trae un correo dentro del mensaje'
+  // Palabra completa: "seo" no debe saltar con "deseo", ni "loan" dentro de otra palabra
+  const palabra = PALABRAS_SPAM.find(p => new RegExp(`(^|[^a-z0-9áéíóúñ])${p.replace(/[.*+?^${}()|[\]\\"]/g, '\\$&')}($|[^a-z0-9áéíóúñ])`).test(t))
+  if (palabra) return `mensaje de venta ("${palabra}")`
+  return null
+}
+
 router.post('/web', async (req, res) => {
   try {
     const llave = process.env.EVENTOS_WEB_KEY
@@ -179,6 +214,16 @@ router.post('/web', async (req, res) => {
     const cliente = limpio(b.cliente, 200) || null
     const telefono = limpio(b.telefono, 40) || null
     const correo = limpio(b.correo, 120)
+
+    // Spam: se contesta "listo" para que el robot no aprenda a esquivar el filtro, pero no se guarda
+    const motivoSpam = pareceSpam([titulo, cliente, limpio(b.notas, 2000)])
+    if (motivoSpam) {
+      console.warn(`eventos web: spam descartado (${motivoSpam}) · ${titulo} · ${telefono || '-'}`)
+      return res.json({ success: true })
+    }
+    if (!telefonoValido(telefono)) {
+      return res.status(400).json({ success: false, message: 'Escribe un número de teléfono de Guatemala válido (8 dígitos).' })
+    }
     const personas = Math.round(num(b.personas))
     const notas = [limpio(b.notas, 500), correo ? `Correo: ${correo}` : ''].filter(Boolean).join(' · ') || null
 
