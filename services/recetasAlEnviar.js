@@ -148,4 +148,4 @@ function middleware(req, res, next) {
   next()
 }
 
-module.exports = { middleware, descontarOrden, yaDescontados, asegurarTabla, convertirPeso }
+module.exports = { middleware, descontarOrden, yaDescontados, asegurarTabla, convertirPeso, unidadPeso }

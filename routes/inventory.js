@@ -1,6 +1,7 @@
 const express = require('express')
 const router  = express.Router()
 const { sequelize } = require('../config/database')
+const { nombreActual } = require('../services/menuCambios')
 const push = require('../services/push')
 
 // ── GET /api/inventory ─────────────────────────────────
@@ -181,7 +182,7 @@ function productoDelMotivo(reason) {
 
 /** Quita lo que va entre paréntesis (gramos, sabores) para juntar el mismo producto. */
 function limpiar(nombre) {
-  return String(nombre).replace(/\s*\(.*\)\s*$/, '').trim() || 'Otros movimientos'
+  return nombreActual(String(nombre).replace(/\s*\(.*\)\s*$/, '').trim()) || 'Otros movimientos'
 }
 
 const ES_DEVOLUCION = /^(Orden cancelada|Orden eliminada|Cambio: regresa|Reconstrucci|Se deshizo receta)/

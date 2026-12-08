@@ -3,6 +3,9 @@ const router = express.Router()
 const { sequelize } = require('../config/database')
 const { protect, requireSupervisor } = require('../middleware/auth')
 const { validateDate, saveDailySummary } = require('../services/dailySummaries')
+const { nombreActual } = require('../services/menuCambios')
+const { frutasDeLicuado } = require('../services/licuados')
+const { tieneColumnaOrderId } = require('../services/posTransactions')
 
 function todayGT() {
   const now = new Date()
@@ -119,7 +122,7 @@ router.get('/stats', async (req, res) => {
       if (typeof items === 'string') { try { items = JSON.parse(items) } catch { continue } }
       if (!Array.isArray(items)) continue
       for (const item of items) {
-        const key = item.name
+        const key = nombreActual(item.name)
         if (!productMap[key]) productMap[key] = { name: key, quantity: 0, category: item.category || 'otros' }
         productMap[key].quantity += item.quantity || 1
       }
@@ -175,7 +178,7 @@ router.get('/stats-range', async (req, res) => {
       if (typeof items === 'string') { try { items = JSON.parse(items) } catch { continue } }
       if (!Array.isArray(items)) continue
       for (const item of items) {
-        const name = item.name, category = item.category || 'otros'
+        const name = nombreActual(item.name), category = item.category || 'otros'
         const qty = item.quantity || 1, lineRevenue = (item.price ? item.price * qty : 0)
         if (!productMap[name]) productMap[name] = { name, category, quantity: 0, revenue: 0 }
         productMap[name].quantity += qty; productMap[name].revenue += lineRevenue
@@ -191,6 +194,52 @@ router.get('/stats-range', async (req, res) => {
     })
   } catch (err) {
     console.error('pos-transactions GET stats-range error:', err)
+    res.status(500).json({ success: false, message: err.message })
+  }
+})
+
+// ═══════════════════════════════════════════════════════════════
+//  GET /api/pos-transactions/licuados?from=&to=
+//  Licuados cobrados en el rango, separados por fruta. La fruta va en las notas de la orden.
+//    por_licuado: cómo se pidió ("Banano + Fresa")   por_fruta: en cuántos licuados iba cada fruta
+// ═══════════════════════════════════════════════════════════════
+router.get('/licuados', async (req, res) => {
+  try {
+    const today = todayGT()
+    const from = req.query.from || today
+    const to   = req.query.to   || today
+    if (!(await tieneColumnaOrderId())) return res.json({ success: true, from, to, total: 0, por_licuado: [], por_fruta: [] })
+
+    const [filas] = await sequelize.query(
+      `SELECT oi.quantity, oi.unit_price, oi.notes
+       FROM order_items oi
+       JOIN (SELECT order_id, MIN(transaction_date) AS dia FROM pos_transactions
+             WHERE order_id IS NOT NULL GROUP BY order_id) t ON t.order_id = oi.order_id
+       WHERE t.dia BETWEEN ? AND ? AND oi.product_name LIKE '%licuado%' AND oi.status <> 'cancelled'
+         AND oi.product_name NOT IN (SELECT name FROM products WHERE id_key LIKE 'nuevo\\_%')`,
+      { replacements: [from, to] }
+    )
+
+    const licuados = new Map(), frutas = new Map()
+    let total = 0
+    for (const f of filas) {
+      const cantidad = Number(f.quantity) || 1
+      const lista = frutasDeLicuado(f.notes)
+      const nombre = lista.length ? lista.join(' + ') : 'Sin fruta anotada'
+      const l = licuados.get(nombre) || { nombre, cantidad: 0, total: 0 }
+      l.cantidad += cantidad
+      l.total += cantidad * Number(f.unit_price || 0)
+      licuados.set(nombre, l)
+      for (const fruta of lista) frutas.set(fruta, (frutas.get(fruta) || 0) + cantidad)
+      total += cantidad
+    }
+    res.json({
+      success: true, from, to, total,
+      por_licuado: [...licuados.values()].sort((a, b) => b.cantidad - a.cantidad),
+      por_fruta: [...frutas].map(([fruta, cantidad]) => ({ fruta, cantidad })).sort((a, b) => b.cantidad - a.cantidad),
+    })
+  } catch (err) {
+    console.error('pos-transactions GET licuados error:', err)
     res.status(500).json({ success: false, message: err.message })
   }
 })

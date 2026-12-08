@@ -101,6 +101,7 @@ const PUBLICAS = new Set([
 const puertaGeneral = (req, res, next) => {
   const ruta = (req.path || '/').replace(/\/+$/, '') || '/';
   if (PUBLICAS.has(`${req.method} ${ruta}`) || req.method === 'OPTIONS') return next();
+  if (req.method === 'GET' && /^\/menu\/foto\/[a-z0-9_]+$/.test(ruta)) return next(); // fotos del menú
   return protect(req, res, next);
 };
 

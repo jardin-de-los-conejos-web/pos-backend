@@ -110,9 +110,14 @@ async function mover(nombres, cantidad, motivo) {
 
 async function descontarInsumos(orderItems) {
   try {
-    for (const item of orderItems || []) {
-      const nombre = normalizar(item.product_name)
-      if (!nombre.includes('smoothie') && !nombre.includes('smothie')) continue
+    const smoothies = (orderItems || []).filter(i => /smoothie|smothie/.test(normalizar(i.product_name)))
+    if (!smoothies.length) return
+    // Los productos agregados desde el iPad descuentan solo la receta que les pusieron
+    const [propios] = await sequelize.query(`SELECT name FROM products WHERE id_key LIKE 'nuevo\\_%'`)
+    const conReceta = new Set(propios.map(p => normalizar(p.name)))
+
+    for (const item of smoothies) {
+      if (conReceta.has(normalizar(item.product_name))) continue
 
       const notas = normalizar(item.notes)
       // Las versiones nuevas de la app ya descuentan todo (sus notas traen "(smoothie)")

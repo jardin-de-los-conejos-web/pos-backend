@@ -6,6 +6,8 @@ const { errorHandler, notFound } = require('./middleware/errorHandler');
 
 // Rutas
 const menuRoutes = require('./routes/menu');
+const menuAjustesRoutes = require('./routes/menu-ajustes'); // ← precios y fotos que cambian desde el iPad
+const menuCambios = require('./services/menuCambios'); // ← cambios del menú de diciembre 2026
 const orderRoutes = require('./routes/orders');
 const paymentRoutes = require('./routes/payments');
 const reportRoutes = require('./routes/reports');
@@ -63,6 +65,7 @@ app.use(cors({
 }));
 
 app.use('/api/facturas', express.json({ limit: '8mb' })); // ← fotos de facturas
+app.use(['/api/menu/ajustes', '/api/menu/propios'], express.json({ limit: '5mb' })); // ← fotos del menú
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 
@@ -76,6 +79,7 @@ app.get('/api/health', (req, res) => {
     version: '1.0.0',
     // Qué commit está corriendo en Railway (para comprobar que un cambio ya se subió)
     commit: (process.env.RAILWAY_GIT_COMMIT_SHA || '').slice(0, 7) || null,
+    menu: menuCambios.estado(), // cambios del menú de diciembre 2026: pendiente / aplicado / error
     timestamp: new Date().toISOString(),
   });
 });
@@ -86,6 +90,8 @@ app.use('/api/auth', authRoutes);
 app.use('/api/auth', twoFactorRoutes);
 app.use('/api/pos-transactions', posTransactionsRoutes);
 app.use('/api/users', userRoutes);
+app.use('/api/menu', menuAjustesRoutes);
+app.use('/api/menu', require('./routes/menu-propios')); // ← productos agregados desde el iPad
 app.use('/api/menu', menuRoutes);
 app.use('/api/tables', tableRoutes);
 app.use('/api/orders', recetasAlEnviar.middleware); // ← descuenta recetas al enviar (app iOS)
@@ -136,6 +142,7 @@ const start = async () => {
 
   // Producto Smoothie (con foto) en Bebidas
   await smoothie.asegurarProducto();
+  await menuCambios.aplicar();
 
   app.listen(PORT, () => {
     console.log(`\n🚀 Servidor corriendo en http://localhost:${PORT}`);
