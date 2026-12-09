@@ -7,6 +7,7 @@
 //    · Asada: proteína nueva en los mismos productos, con su propio inventario.
 //    · Torta (Q30) y Porción de Papas Fritas (Q15): productos nuevos con su receta.
 //    · Combo Hamburguesa: ahora lleva 70 g de papas fritas.
+//    · (9 dic) Porción 2 Tacos combinada también pastor + asada y pollo + asada.
 //
 //  Queda anotado en `cambios_aplicados`: si después cambian una receta o un precio a mano, el
 //  servidor ya no lo vuelve a tocar. Todo va en una transacción: se aplica completo o nada.
@@ -16,6 +17,7 @@ const { sequelize } = require('../config/database')
 const { unidadPeso } = require('./recetasAlEnviar')
 
 const CLAVE = 'menu-2026-12'
+const CLAVE_ASADA_COMBINADA = 'menu-2026-12-combinada-asada'
 const CON_CARNE = [
   ['Taco Individual', 1], ['Porción 2 Tacos', 2], ['Taqueso', 1], ['Gringa', 1],
   ['Gringa del Jefe', 1], ['Refa', 1], ['Refa Preparada', 1],
@@ -24,56 +26,67 @@ const GRAMOS = { pastor: 50, asada: 50, pollo: 35 }
 
 let estado = 'pendiente'
 
+/** Consultas dentro de la transacción y los dos ayudantes de los cambios del menú. */
+function herramientas(t) {
+  const q = (sql, replacements = []) => sequelize.query(sql, { replacements, transaction: t })
+
+  /** Busca un producto del inventario por nombre (y de peso o de piezas); si no está, lo crea en 0. */
+  const insumo = async (nombres, enGramos, crear = true) => {
+    for (const nombre of nombres) {
+      const [filas] = await q(
+        `SELECT id, unit, is_active FROM inventory_items WHERE TRIM(name) = ? ORDER BY is_active DESC, id ASC`, [nombre])
+      const item = filas.find(f => Boolean(unidadPeso(f.unit)) === enGramos)
+      if (!item) continue
+      if (!item.is_active) await q(`UPDATE inventory_items SET is_active = 1 WHERE id = ?`, [item.id])
+      return item
+    }
+    if (!crear) throw new Error(`No está "${nombres[0]}" en el inventario`)
+    const unit = enGramos ? 'g' : 'unidades'
+    const [id] = await sequelize.query(
+      `INSERT INTO inventory_items (name, quantity, unit, min_stock, cost_per_unit, category) VALUES (?, 0, ?, 0, 0, 'alimentos')`,
+      { replacements: [nombres[0], unit], type: sequelize.QueryTypes.INSERT, transaction: t }
+    )
+    return { id, unit }
+  }
+
+  /** Deja UNA sola línea activa de ese ingrediente en la receta, con esa cantidad. */
+  const linea = async (producto, item, cantidad, unidad) => {
+    const [filas] = await q(
+      `SELECT id FROM product_recipes WHERE product_name = ? AND inventory_item_id = ? ORDER BY is_active DESC, id DESC`,
+      [producto, item.id])
+    if (!filas.length) {
+      await q(`INSERT INTO product_recipes (product_name, inventory_item_id, quantity_used, unit, is_active) VALUES (?, ?, ?, ?, 1)`,
+        [producto, item.id, cantidad, unidad])
+      return
+    }
+    await q(`UPDATE product_recipes SET is_active = 0 WHERE product_name = ? AND inventory_item_id = ?`, [producto, item.id])
+    await q(`UPDATE product_recipes SET quantity_used = ?, unit = ?, is_active = 1 WHERE id = ?`, [cantidad, unidad, filas[0].id])
+  }
+
+  return { q, insumo, linea }
+}
+
+/** Corre `cambio` una sola vez (queda anotado con `clave`), todo en una transacción. */
+async function unaVez(clave, cambio) {
+  await sequelize.query(
+    `CREATE TABLE IF NOT EXISTS cambios_aplicados (
+       clave VARCHAR(60) PRIMARY KEY,
+       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+     )`
+  )
+  await sequelize.transaction(async (t) => {
+    // Si otro proceso lo está aplicando, este espera aquí y luego ve que ya está
+    const [, nuevas] = await sequelize.query(
+      `INSERT IGNORE INTO cambios_aplicados (clave) VALUES (?)`,
+      { replacements: [clave], type: sequelize.QueryTypes.INSERT, transaction: t }
+    )
+    if (nuevas) await cambio(herramientas(t))
+  })
+}
+
 async function aplicar() {
   try {
-    await sequelize.query(
-      `CREATE TABLE IF NOT EXISTS cambios_aplicados (
-         clave VARCHAR(60) PRIMARY KEY,
-         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-       )`
-    )
-    await sequelize.transaction(async (t) => {
-      const q = (sql, replacements = []) => sequelize.query(sql, { replacements, transaction: t })
-
-      // Si otro proceso lo está aplicando, este espera aquí y luego ve que ya está
-      const [, nuevas] = await sequelize.query(
-        `INSERT IGNORE INTO cambios_aplicados (clave) VALUES (?)`,
-        { replacements: [CLAVE], type: sequelize.QueryTypes.INSERT, transaction: t }
-      )
-      if (!nuevas) return
-
-      /** Busca un producto del inventario por nombre (y de peso o de piezas); si no está, lo crea en 0. */
-      const insumo = async (nombres, enGramos, crear = true) => {
-        for (const nombre of nombres) {
-          const [filas] = await q(
-            `SELECT id, unit, is_active FROM inventory_items WHERE TRIM(name) = ? ORDER BY is_active DESC, id ASC`, [nombre])
-          const item = filas.find(f => Boolean(unidadPeso(f.unit)) === enGramos)
-          if (!item) continue
-          if (!item.is_active) await q(`UPDATE inventory_items SET is_active = 1 WHERE id = ?`, [item.id])
-          return item
-        }
-        if (!crear) throw new Error(`No está "${nombres[0]}" en el inventario`)
-        const unit = enGramos ? 'g' : 'unidades'
-        const [id] = await sequelize.query(
-          `INSERT INTO inventory_items (name, quantity, unit, min_stock, cost_per_unit, category) VALUES (?, 0, ?, 0, 0, 'alimentos')`,
-          { replacements: [nombres[0], unit], type: sequelize.QueryTypes.INSERT, transaction: t }
-        )
-        return { id, unit }
-      }
-
-      /** Deja UNA sola línea activa de ese ingrediente en la receta, con esa cantidad. */
-      const linea = async (producto, item, cantidad, unidad) => {
-        const [filas] = await q(
-          `SELECT id FROM product_recipes WHERE product_name = ? AND inventory_item_id = ? ORDER BY is_active DESC, id DESC`,
-          [producto, item.id])
-        if (!filas.length) {
-          await q(`INSERT INTO product_recipes (product_name, inventory_item_id, quantity_used, unit, is_active) VALUES (?, ?, ?, ?, 1)`,
-            [producto, item.id, cantidad, unidad])
-          return
-        }
-        await q(`UPDATE product_recipes SET is_active = 0 WHERE product_name = ? AND inventory_item_id = ?`, [producto, item.id])
-        await q(`UPDATE product_recipes SET quantity_used = ?, unit = ?, is_active = 1 WHERE id = ?`, [cantidad, unidad, filas[0].id])
-      }
+    await unaVez(CLAVE, async ({ q, insumo, linea }) => {
 
       const pastor = await insumo(['Carne', 'Pastor', 'Carne al pastor'], true, false)
       const pollo = await insumo(['Bolsitas de Pollo', 'Pollo'], true, false)
@@ -126,10 +139,29 @@ async function aplicar() {
       }
       console.log('✅ Cambios del menú de diciembre 2026 aplicados')
     })
+
+    // Porción de 2 tacos combinada también con asada (pedido el 9 de diciembre de 2026)
+    await unaVez(CLAVE_ASADA_COMBINADA, async ({ q, insumo, linea }) => {
+      const pastor = await insumo(['Carne', 'Pastor', 'Carne al pastor'], true, false)
+      const pollo = await insumo(['Bolsitas de Pollo', 'Pollo'], true, false)
+      const asada = await insumo(['Asada', 'Carne asada'], true)
+      // Tortillas: las mismas que la combinada de pastor y pollo
+      const [resto] = await q(
+        `SELECT inventory_item_id AS id, quantity_used, unit FROM product_recipes
+         WHERE product_name = 'Porción 2 Tacos Combinados' AND is_active = 1 AND inventory_item_id NOT IN (?)`,
+        [[pastor.id, pollo.id, asada.id]])
+      if (!resto.length) throw new Error('La Porción 2 Tacos Combinados no tiene tortillas en su receta')
+      for (const [nombre, carnes] of [['Porción 2 Tacos Combinados Pastor y Asada', [[pastor, 'pastor'], [asada, 'asada']]],
+                                      ['Porción 2 Tacos Combinados Pollo y Asada', [[pollo, 'pollo'], [asada, 'asada']]]]) {
+        for (const r of resto) await linea(nombre, r, r.quantity_used, r.unit)
+        for (const [item, carne] of carnes) await linea(nombre, item, GRAMOS[carne], 'g')
+      }
+      console.log('✅ Porción 2 tacos combinada con asada aplicada')
+    })
     estado = 'aplicado'
   } catch (e) {
     estado = 'error'
-    console.error('⚠️ Cambios del menú de diciembre 2026: no se aplicó nada:', e.message)
+    console.error('⚠️ Cambios del menú de diciembre 2026 (lo que falló no se aplicó):', e.message)
   }
 }
 
