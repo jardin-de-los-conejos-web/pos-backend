@@ -8,6 +8,7 @@
 //    · Torta (Q30) y Porción de Papas Fritas (Q15): productos nuevos con su receta.
 //    · Combo Hamburguesa: ahora lleva 70 g de papas fritas.
 //    · (9 dic) Porción 2 Tacos combinada también pastor + asada y pollo + asada.
+//    · (21 dic) Crepa de Nutella a Q30.
 //
 //  Queda anotado en `cambios_aplicados`: si después cambian una receta o un precio a mano, el
 //  servidor ya no lo vuelve a tocar. Todo va en una transacción: se aplica completo o nada.
@@ -18,6 +19,7 @@ const { unidadPeso } = require('./recetasAlEnviar')
 
 const CLAVE = 'menu-2026-12'
 const CLAVE_ASADA_COMBINADA = 'menu-2026-12-combinada-asada'
+const CLAVE_CREPA_30 = 'menu-2026-12-crepa-30'
 const CON_CARNE = [
   ['Taco Individual', 1], ['Porción 2 Tacos', 2], ['Taqueso', 1], ['Gringa', 1],
   ['Gringa del Jefe', 1], ['Refa', 1], ['Refa Preparada', 1],
@@ -157,6 +159,14 @@ async function aplicar() {
         for (const [item, carne] of carnes) await linea(nombre, item, GRAMOS[carne], 'g')
       }
       console.log('✅ Porción 2 tacos combinada con asada aplicada')
+    })
+
+    // Crepa: una sola, con Nutella a Q30 (cada fruta suma Q3 en la app). Pedido el 21 de diciembre de 2026.
+    await unaVez(CLAVE_CREPA_30, async ({ q }) => {
+      await q(`UPDATE products SET price = 30, updated_at = NOW()
+               WHERE (TRIM(name) IN ('Crepa de Nutella', 'Crepa Nutella') OR id_key = 'crepanutella')
+                 AND (id_key IS NULL OR id_key NOT LIKE 'nuevo\\_%')`)
+      console.log('✅ Crepa de Nutella a Q30')
     })
     estado = 'aplicado'
   } catch (e) {
