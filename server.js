@@ -39,6 +39,7 @@ const smoothie = require('./services/smoothie'); // ← Smoothie en Bebidas
 
 
 const app = express();
+app.disable('x-powered-by'); // no anunciar qué servidor es
 const PORT = process.env.PORT || 5000;
 
 // Railway pone un proxy delante: sin esto todas las visitas parecen venir de la misma IP

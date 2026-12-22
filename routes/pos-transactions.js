@@ -7,6 +7,9 @@ const { nombreActual } = require('../services/menuCambios')
 const { frutasDeLicuado } = require('../services/licuados')
 const { tieneColumnaOrderId } = require('../services/posTransactions')
 
+/** Montos de ventas y gastos: mayores que 0 y menores que un millón (nunca negativos). */
+const montoValido = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 && n < 1e6 }
+
 function todayGT() {
   const now = new Date()
   return new Intl.DateTimeFormat('en-CA', {
@@ -70,6 +73,7 @@ router.post('/', async (req, res) => {
     if (!tableNumber || !method || !amount || !items) {
       return res.status(400).json({ success: false, message: 'Datos incompletos' })
     }
+    if (!montoValido(amount)) return res.status(400).json({ success: false, message: 'El monto no es válido' })
 
     const today = todayGT()
 
@@ -251,6 +255,7 @@ router.post('/expenses', async (req, res) => {
   try {
     const { description, amount, userName, date } = req.body
     if (!description || !amount) return res.status(400).json({ success: false, message: 'Datos incompletos' })
+    if (!montoValido(amount)) return res.status(400).json({ success: false, message: 'El monto del gasto no es válido' })
     const expenseDate = date || todayGT()
     await sequelize.query(
       `INSERT INTO pos_expenses (expense_date, description, amount, user_name) VALUES (?, ?, ?, ?)`,

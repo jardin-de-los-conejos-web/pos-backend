@@ -9,6 +9,7 @@
 //    · Combo Hamburguesa: ahora lleva 70 g de papas fritas.
 //    · (9 dic) Porción 2 Tacos combinada también pastor + asada y pollo + asada.
 //    · (21 dic) Crepa de Nutella a Q30.
+//    · (22 dic) Precios del menú impreso (tacos, asada, bebidas, crepas y FresAle).
 //
 //  Queda anotado en `cambios_aplicados`: si después cambian una receta o un precio a mano, el
 //  servidor ya no lo vuelve a tocar. Todo va en una transacción: se aplica completo o nada.
@@ -20,6 +21,24 @@ const { unidadPeso } = require('./recetasAlEnviar')
 const CLAVE = 'menu-2026-12'
 const CLAVE_ASADA_COMBINADA = 'menu-2026-12-combinada-asada'
 const CLAVE_CREPA_30 = 'menu-2026-12-crepa-30'
+const CLAVE_PRECIOS_MENU = 'menu-2026-12-precios-impresos'
+
+/** Precios del menú impreso (22 dic 2026). Productos del servidor, por nombre. */
+const PRECIOS_MENU = [
+  ['Gringa', 23], ['Refa', 17], ['Taqueso', 22], ['Porción 2 Tacos', 28], ['Taco Individual', 16],
+  ['Gringa del Jefe', 30], ['Quesadilla', 12], ['Torta', 30], ['Porción de Papas Fritas', 15],
+  ['Gaseosa', 12], ['Agua Pura', 12], ['Té Frío', 16], ['Cimarrona', 28], ['Mineral Preparada', 32],
+  ['Fresco natural', 20], ['Café', 15], ['Cappuccino', 20],
+  ['Crepa de Nutella', 28], ['Bola de Helado', 9],
+  ['Nutellada Bowl 12oz', 45], ['Nutellada Bowl 16oz', 50], ['Nube de Crema Bowl 12oz', 38], ['Nube de Crema Bowl 16oz', 43],
+]
+/** Precios de lo que arma la app (se guardan en menu_ajustes, igual que en Precios y fotos). */
+const PRECIOS_APP = [
+  ['local_asada_tacoindividual', 18], ['local_asada_porcion2tacos', 30], ['local_asada_gringa', 25],
+  ['local_asada_gringadeljefe', 32], ['local_asada_refa', 19], ['local_asada_taqueso', 24],
+  ['local_crepa_1_frutas', 33], ['local_crepa_2_frutas', 36], ['local_crepa_3_frutas', 39],
+  ['local_licuado_agua', 19], ['local_licuado_normal', 21], ['local_combo_hamburguesa', 35],
+]
 const CON_CARNE = [
   ['Taco Individual', 1], ['Porción 2 Tacos', 2], ['Taqueso', 1], ['Gringa', 1],
   ['Gringa del Jefe', 1], ['Refa', 1], ['Refa Preparada', 1],
@@ -167,6 +186,21 @@ async function aplicar() {
                WHERE (TRIM(name) IN ('Crepa de Nutella', 'Crepa Nutella') OR id_key = 'crepanutella')
                  AND (id_key IS NULL OR id_key NOT LIKE 'nuevo\\_%')`)
       console.log('✅ Crepa de Nutella a Q30')
+    })
+
+    // Precios del menú impreso (pedido el 22 de diciembre de 2026).
+    // La tabla de ajustes se crea antes: un CREATE TABLE dentro de la transacción la cerraría.
+    await require('../routes/menu-ajustes').asegurarTabla()
+    await unaVez(CLAVE_PRECIOS_MENU, async ({ q }) => {
+      for (const [nombre, precio] of PRECIOS_MENU) {
+        await q(`UPDATE products SET price = ?, updated_at = NOW()
+                 WHERE TRIM(name) = ? AND (id_key IS NULL OR id_key NOT LIKE 'nuevo\\_%')`, [precio, nombre])
+      }
+      for (const [clave, precio] of PRECIOS_APP) {
+        await q(`INSERT INTO menu_ajustes (clave, precio, user_name) VALUES (?, ?, 'Menú impreso')
+                 ON DUPLICATE KEY UPDATE precio = VALUES(precio), user_name = VALUES(user_name)`, [clave, precio])
+      }
+      console.log('✅ Precios del menú impreso aplicados')
     })
     estado = 'aplicado'
   } catch (e) {

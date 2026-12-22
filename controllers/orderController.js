@@ -1,5 +1,10 @@
 const { Order, OrderItem, Product, Table, sequelize } = require('../models');
 
+/** Cantidad de un producto en una orden: entera, de 1 a 999. */
+const cantidadValida = (n) => Number.isInteger(n) && n >= 1 && n <= 999
+/** Precio de un producto: de 0 a 99,999. */
+const precioValido = (p) => Number.isFinite(p) && p >= 0 && p <= 99999
+
 // =====================
 //    MESAS
 // =====================
@@ -135,9 +140,20 @@ const createOrder = async (req, res) => {
     const orderItemsData = [];
 
     for (const item of items) {
+      // Cantidad entera de 1 a 999 y precio que no sea negativo: un error o una petición mal hecha
+      // no puede restarle dinero a la cuenta.
+      item.quantity = item.quantity === undefined ? 1 : Number(item.quantity);
+      if (!cantidadValida(item.quantity)) {
+        await t.rollback();
+        return res.status(400).json({ success: false, message: 'La cantidad de cada producto debe ser de 1 a 999' });
+      }
       // Modo POS web: sin product_id, usa product_name y unit_price directamente
       if (!item.product_id) {
         const unitPrice = parseFloat(item.unit_price) || 0;
+        if (!precioValido(unitPrice)) {
+          await t.rollback();
+          return res.status(400).json({ success: false, message: 'El precio de un producto no es válido' });
+        }
         const itemSubtotal = unitPrice * item.quantity;
         subtotal += itemSubtotal;
         orderItemsData.push({
@@ -269,7 +285,12 @@ const addItemToOrder = async (req, res) => {
   const t = await sequelize.transaction();
   try {
     const { id: order_id } = req.params;
-    const { product_id, quantity, notes } = req.body;
+    const { product_id, notes } = req.body;
+    const quantity = req.body.quantity === undefined ? 1 : Number(req.body.quantity);
+    if (!cantidadValida(quantity)) {
+      await t.rollback();
+      return res.status(400).json({ success: false, message: 'La cantidad debe ser de 1 a 999' });
+    }
 
     const order = await Order.findByPk(order_id, { transaction: t });
     if (!order) {
@@ -288,8 +309,8 @@ const addItemToOrder = async (req, res) => {
     if (!product_id) {
       const nombre = String(req.body.product_name || '').trim();
       const precio = parseFloat(req.body.unit_price);
-      const cant = Number(quantity) || 1;
-      if (!nombre || !(precio >= 0)) {
+      const cant = quantity;
+      if (!nombre || !precioValido(precio)) {
         await t.rollback();
         return res.status(400).json({ success: false, message: 'Falta el nombre o el precio del producto' });
       }

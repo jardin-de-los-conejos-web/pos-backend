@@ -15,7 +15,20 @@ const loginLimiter = rateLimit({
   message: { success: false, message: 'Demasiados intentos fallidos. Espera 15 minutos.' },
 });
 
-router.post('/login', loginLimiter, login);
+// Además, un tope para TODOS juntos: aunque prueben PINs desde muchas conexiones distintas,
+// después de 60 PIN equivocados en 15 minutos se pausa el inicio de sesión. El personal casi
+// nunca se equivoca tantas veces; solo un ataque llega a eso.
+const loginLimiterGeneral = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  skipSuccessfulRequests: true,
+  keyGenerator: () => 'todos',
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Hubo demasiados intentos fallidos. Espera unos minutos e intenta de nuevo.' },
+});
+
+router.post('/login', loginLimiterGeneral, loginLimiter, login);
 router.get('/users', getUsers);      // Para poblar la pantalla de login
 router.get('/me', protect, me);      // Verificar token activo
 

@@ -444,6 +444,9 @@ router.post('/:id/ventas', async (req, res) => {
                    notes: i.notes ? String(i.notes).slice(0, 300) : null }))
       .filter(i => i.name && i.quantity > 0)
     if (!items.length) return res.status(400).json({ success: false, message: 'La venta no tiene productos' })
+    if (items.some(i => !(i.price >= 0) || i.quantity > 999)) {
+      return res.status(400).json({ success: false, message: 'Un producto tiene precio o cantidad inválidos' })
+    }
 
     const total = r2(items.reduce((s, i) => s + i.price * i.quantity, 0))
     const tarjeta = r2(Math.max(0, num(b.tarjeta)))
